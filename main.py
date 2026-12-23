@@ -16,11 +16,7 @@ from data_processing import load_and_process_data
 from mapping_agent import run_mapping_agent
 from mapping_helpers import normalize_records
 from schema import canonical_schema
-from Tool_calling import (
-    set_normalized_records, get_dataset_overview, analyze_errors,
-    analyze_http_status, analyze_error_correlations, analyze_latency,
-    analyze_time_patterns, analyze_traces, analyze_service_failures,
-)
+from Tool_calling import create_analysis_tools
 from investigating_agent import run_investigation_agent
 
 load_dotenv()
@@ -29,6 +25,24 @@ RAW_DIR = BASE_DIR / "store" / "raw_files"
 NORMALIZED_DIR = BASE_DIR / "store" / "normalized_files"
 RAW_DIR.mkdir(parents=True, exist_ok=True)
 NORMALIZED_DIR.mkdir(parents=True, exist_ok=True)
+MAX_UPLOAD_SIZE_MB = int(
+    os.getenv("MAX_UPLOAD_SIZE_MB", "25")
+)
+
+MAX_UPLOAD_SIZE_BYTES = (
+    MAX_UPLOAD_SIZE_MB * 1024 * 1024
+)
+
+ALLOWED_EXTENSIONS = {
+    ".json",
+    ".jsonl",
+    ".ndjson",
+    ".csv",
+    ".tsv",
+    ".xlsx",
+    ".log",
+    ".txt",
+}
 
 app = FastAPI(
     title="IncidentIQ API",
@@ -45,9 +59,6 @@ app.add_middleware(
 
 JOBS: dict[str, dict[str, Any]] = {}
 DATASETS: dict[str, dict[str, Any]] = {}
-# Tool_calling.py currently uses a module-level dataset. Serialize investigations
-# so two uploads cannot overwrite each other's evidence while a run is active.
-PIPELINE_LOCK = threading.Lock()
 
 
 def utc_now() -> str:
@@ -127,112 +138,268 @@ def update_job(job_id: str, **changes):
     JOBS[job_id]["updated_at"] = utc_now()
 
 
+
 def process_upload(job_id: str):
     job = JOBS[job_id]
+
     raw_path = Path(job["raw_path"])
     normalized_path = NORMALIZED_DIR / f"{job_id}_normalized.json"
-    try:
-        with PIPELINE_LOCK:
-            update_job(job_id, status="processing", stage="discovering_fields", progress=10,
-                       message="Reading JSON and discovering source fields")
-            records, source_catalog = load_and_process_data(raw_path)
-            update_job(job_id, stage="mapping_fields", progress=25,
-                       message="Mapping source fields to the canonical schema")
-            mapping = run_mapping_agent(source_catalog=source_catalog, schema=canonical_schema)
-            update_job(job_id, stage="normalizing", progress=45,
-                       message="Normalizing records and preserving unmapped fields")
-            normalized = normalize_records(records=records, mapping=mapping, schema=canonical_schema)
-            with normalized_path.open("w", encoding="utf-8") as f:
-                json.dump(normalized, f, indent=2, ensure_ascii=False, default=str)
-            canonical_records = [item["normalized_record"] for item in normalized]
-            update_job(job_id, stage="python_analysis", progress=60,
-                       message="Calculating dataset metrics and evidence")
-            set_normalized_records(canonical_records)
-            insights = {
-                "dataset_overview": get_dataset_overview(),
-                "error_analysis": analyze_errors(),
-                "http_analysis": analyze_http_status(),
-                "error_correlations": analyze_error_correlations(),
-                "latency_analysis": analyze_latency(),
-                "time_analysis": analyze_time_patterns(),
-                "trace_analysis": analyze_traces(),
-                "service_failures": analyze_service_failures(),
-            }
-            dashboard = build_dashboard(insights)
-            dataset_id = job_id
-            DATASETS[dataset_id] = {
-                "id": dataset_id,
-                "name": job["filename"],
-                "created_at": utc_now(),
-                "raw_path": str(raw_path),
-                "normalized_path": str(normalized_path),
-                "record_count": len(canonical_records),
-                "source_field_count": len(source_catalog),
-                "source_catalog": source_catalog,
-                "mapping": safe_json(mapping.model_dump()),
-                "insights": safe_json(insights),
-                "dashboard": safe_json(dashboard),
-                "normalized_preview": safe_json(normalized[:10]),
-                "report": None,
-                "report_status": "processing",
-            }
-            update_job(job_id, status="processing", stage="ai_investigation", progress=78,
-                       dashboard_ready=True, dataset_id=dataset_id,
-                       message="Python analysis is ready; AI investigation is running")
-            try:
-                report = run_investigation_agent(safe_json(insights))
-                DATASETS[dataset_id]["report"] = report
-                DATASETS[dataset_id]["report_status"] = "completed"
-                update_job(job_id, status="completed", stage="completed", progress=100,
-                           report_ready=True, message="Analysis and investigation completed")
-            except Exception as exc:
-                DATASETS[dataset_id]["report_status"] = "failed"
-                DATASETS[dataset_id]["report_error"] = str(exc)
-                update_job(job_id, status="completed_with_warnings", stage="report_unavailable",
-                           progress=100, report_ready=False,
-                           message="Dashboard is ready, but AI investigation could not complete",
-                           warning=str(exc))
-    except Exception as exc:
-        update_job(job_id, status="failed", stage="failed", progress=100,
-                   message="Processing failed", error=str(exc))
 
+    try:
+        update_job(
+            job_id,
+            status="processing",
+            stage="discovering_fields",
+            progress=10,
+            message="Reading uploaded file and discovering source fields"
+        )
+
+        records, source_catalog = load_and_process_data(raw_path)
+
+        update_job(
+            job_id,
+            stage="mapping_fields",
+            progress=25,
+            message="Mapping source fields to the canonical schema"
+        )
+
+        mapping = run_mapping_agent(
+            source_catalog=source_catalog,
+            schema=canonical_schema
+        )
+
+        update_job(
+            job_id,
+            stage="normalizing",
+            progress=45,
+            message="Normalizing records and preserving unmapped fields"
+        )
+
+        normalized = normalize_records(
+            records=records,
+            mapping=mapping,
+            schema=canonical_schema
+        )
+
+        with normalized_path.open("w", encoding="utf-8") as f:
+            json.dump(
+                normalized,
+                f,
+                indent=2,
+                ensure_ascii=False,
+                default=str
+            )
+
+        canonical_records = [
+            item["normalized_record"]
+            for item in normalized
+        ]
+
+        # Create analysis tools bound exclusively to this dataset.
+        analysis_tools = create_analysis_tools(canonical_records)
+
+        update_job(
+            job_id,
+            stage="python_analysis",
+            progress=60,
+            message="Calculating dataset metrics and evidence"
+        )
+
+        # Run initial Python analysis using this dataset's tools.
+        insights = {
+            "dataset_overview":
+                analysis_tools["get_dataset_overview"](),
+
+            "error_analysis":
+                analysis_tools["analyze_errors"](),
+
+            "http_analysis":
+                analysis_tools["analyze_http_status"](),
+
+            "error_correlations":
+                analysis_tools["analyze_error_correlations"](),
+
+            "latency_analysis":
+                analysis_tools["analyze_latency"](),
+
+            "time_analysis":
+                analysis_tools["analyze_time_patterns"](),
+
+            "trace_analysis":
+                analysis_tools["analyze_traces"](),
+
+            "service_failures":
+                analysis_tools["analyze_service_failures"](),
+        }
+
+        dashboard = build_dashboard(insights)
+
+        dataset_id = job_id
+
+        DATASETS[dataset_id] = {
+            "id": dataset_id,
+            "name": job["filename"],
+            "created_at": utc_now(),
+            "raw_path": str(raw_path),
+            "normalized_path": str(normalized_path),
+            "record_count": len(canonical_records),
+            "source_field_count": len(source_catalog),
+            "source_catalog": source_catalog,
+            "mapping": safe_json(mapping.model_dump()),
+            "insights": safe_json(insights),
+            "dashboard": safe_json(dashboard),
+            "normalized_preview": safe_json(normalized[:10]),
+            "report": None,
+            "report_status": "processing",
+        }
+
+        update_job(
+            job_id,
+            status="processing",
+            stage="ai_investigation",
+            progress=78,
+            dashboard_ready=True,
+            dataset_id=dataset_id,
+            message="Python analysis is ready; AI investigation is running"
+        )
+
+        try:
+            report = run_investigation_agent(
+                safe_json(insights),
+                analysis_tools=analysis_tools
+            )
+
+            DATASETS[dataset_id]["report"] = report
+            DATASETS[dataset_id]["report_status"] = "completed"
+
+            update_job(
+                job_id,
+                status="completed",
+                stage="completed",
+                progress=100,
+                report_ready=True,
+                message="Analysis and investigation completed"
+            )
+
+        except Exception as exc:
+            DATASETS[dataset_id]["report_status"] = "failed"
+            DATASETS[dataset_id]["report_error"] = str(exc)
+
+            update_job(
+                job_id,
+                status="completed_with_warnings",
+                stage="report_unavailable",
+                progress=100,
+                report_ready=False,
+                message="Dashboard is ready, but AI investigation could not complete",
+                warning=str(exc)
+            )
+
+    except Exception as exc:
+        update_job(
+            job_id,
+            status="failed",
+            stage="failed",
+            progress=100,
+            message="Processing failed",
+            error=str(exc)
+        )
 
 @app.get("/api/v1/health")
 def health():
     return {"status": "ok", "service": "IncidentIQ API"}
 
 
-@app.post("/api/v1/uploads")
-async def upload_json(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
-    if not file.filename or Path(file.filename).suffix.lower() != ".json":
-        raise HTTPException(status_code=400, detail="Only .json files are supported.")
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="The uploaded file is empty.")
-    try:
-        parsed = json.loads(content)
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        raise HTTPException(status_code=400, detail="The file is not valid JSON.")
-    if not isinstance(parsed, (dict, list)):
-        raise HTTPException(status_code=400, detail="JSON root must be an object or array.")
-    job_id = uuid.uuid4().hex[:12]
-    raw_path = RAW_DIR / f"{job_id}_{Path(file.filename).name}"
-    raw_path.write_bytes(content)
-    JOBS[job_id] = {
-        "id": job_id, "filename": Path(file.filename).name, "status": "queued",
-        "stage": "queued", "progress": 0, "message": "Upload received",
-        "created_at": utc_now(), "updated_at": utc_now(), "raw_path": str(raw_path),
-        "dashboard_ready": False, "report_ready": False,
-    }
-    background_tasks.add_task(process_upload, job_id)
-    return {"job_id": job_id, "status": "queued", "filename": Path(file.filename).name}
 
+@app.post("/api/v1/uploads")
+async def upload_file(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...)
+):
+    if not file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="A filename is required."
+        )
+
+    original_name = file.filename.replace("\\", "/")
+    safe_filename = Path(original_name).name
+    extension = Path(safe_filename).suffix.lower()
+
+    if extension not in {
+        ".json", ".jsonl", ".ndjson",
+        ".csv", ".tsv", ".xlsx",
+        ".log", ".txt"
+    }:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Unsupported file format. "
+                "Supported: JSON, JSONL, NDJSON, CSV, TSV, "
+                "XLSX, LOG and TXT."
+            )
+        )
+
+    content = await file.read(
+        MAX_UPLOAD_SIZE_BYTES + 1
+    )
+
+    if not content:
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded file is empty."
+        )
+
+    if len(content) > MAX_UPLOAD_SIZE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"File exceeds the maximum upload size "
+                f"of {MAX_UPLOAD_SIZE_MB} MB."
+            )
+        )
+
+    job_id = uuid.uuid4().hex[:12]
+
+    raw_path = RAW_DIR / f"{job_id}_{safe_filename}"
+    raw_path.write_bytes(content)
+
+    JOBS[job_id] = {
+        "id": job_id,
+        "filename": safe_filename,
+        "status": "queued",
+        "stage": "queued",
+        "progress": 0,
+        "message": "Upload received",
+        "created_at": utc_now(),
+        "updated_at": utc_now(),
+        "raw_path": str(raw_path),
+        "dashboard_ready": False,
+        "report_ready": False,
+    }
+
+    background_tasks.add_task(
+        process_upload,
+        job_id
+    )
+
+    return {
+        "job_id": job_id,
+        "status": "queued",
+        "filename": safe_filename
+    }
 
 @app.get("/api/v1/uploads/{job_id}")
-def get_upload_status(job_id: str):
-    if job_id not in JOBS:
-        raise HTTPException(status_code=404, detail="Upload job not found.")
-    return {k:v for k,v in JOBS[job_id].items() if k != "raw_path"}
+async def get_upload_status(job_id: str):
+    job = JOBS.get(job_id)
+
+    if job is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Upload job '{job_id}' not found."
+        )
+
+    return job
 
 
 @app.get("/api/v1/datasets")

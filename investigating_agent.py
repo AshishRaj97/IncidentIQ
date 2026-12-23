@@ -7,21 +7,6 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-from Tool_calling import (
-    get_dataset_overview,
-    analyze_errors,
-    analyze_http_status,
-    analyze_error_correlations,
-    analyze_latency,
-    analyze_time_patterns,
-    analyze_traces,
-    analyze_service_failures,
-    get_time_window_events,
-    get_exception_details,
-    get_trace_details,
-    search_related_events,
-)
-
 load_dotenv()
 
 SYSTEM_INSTRUCTION = """
@@ -374,7 +359,7 @@ ADDITIONAL STRICT INVESTIGATION RULES
 """
 
 
-def run_investigation_agent(insights):
+def run_investigation_agent(insights, analysis_tools):
 
     api_key = os.getenv("GEMINI_API_KEY")
 
@@ -417,20 +402,7 @@ investigate their relationships and produce the final report.
 
             temperature=0.2,
 
-            tools=[
-                get_dataset_overview,
-                analyze_errors,
-                analyze_http_status,
-                analyze_error_correlations,
-                analyze_latency,
-                analyze_time_patterns,
-                analyze_traces,
-                analyze_service_failures,
-                get_time_window_events,
-                get_exception_details,
-                get_trace_details,
-                search_related_events
-            ],
+            tools=list(analysis_tools.values()),
 
             automatic_function_calling=(
                 types.AutomaticFunctionCallingConfig(

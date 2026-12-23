@@ -6,6 +6,8 @@ or starting the investigating agent.
 
 from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
+from contextvars import ContextVar
+from functools import wraps
 
 from investigating_helpers import (
     parse_timestamp,
@@ -21,33 +23,77 @@ from investigating_helpers import (
 )
 
 
-NORMALIZED_RECORDS = []
+# Each execution context gets its own dataset records.
+# No dataset is stored in a shared module-level list.
+_NORMALIZED_RECORDS = ContextVar(
+    "normalized_records",
+    default=None
+)
 
 
-def set_normalized_records(records):
-    """Set the normalized dataset used by all investigation tools."""
-    global NORMALIZED_RECORDS
+def _get_records():
+    """Return records bound to the current analysis execution."""
+
+    records = _NORMALIZED_RECORDS.get()
+
+    if records is None:
+        raise RuntimeError(
+            "No dataset is bound to this analysis tool."
+        )
+
+    return records
+
+
+def create_analysis_tools(records):
+    """
+    Create analysis tools bound to one specific dataset.
+
+    Each tool temporarily receives its dataset through ContextVar.
+    The context is reset after the tool finishes.
+    """
 
     if not isinstance(records, list):
-        raise TypeError("Normalized records must be provided as a list.")
+        raise TypeError("Normalized records must be a list.")
 
     if not all(isinstance(record, dict) for record in records):
-        raise ValueError("Every normalized record must be a dictionary.")
-
-    NORMALIZED_RECORDS = records
-    return len(NORMALIZED_RECORDS)
-
-
-def get_normalized_records_count():
-    """Return the number of records currently loaded into the tools."""
-    return len(NORMALIZED_RECORDS)
-
-
-def _require_records():
-    if not NORMALIZED_RECORDS:
-        raise RuntimeError(
-            "No normalized records loaded. Call set_normalized_records() first."
+        raise ValueError(
+            "Every normalized record must be a dictionary."
         )
+
+    def bind_tool(tool_function):
+
+        @wraps(tool_function)
+        def dataset_bound_tool(*args, **kwargs):
+
+            token = _NORMALIZED_RECORDS.set(records)
+
+            try:
+                return tool_function(*args, **kwargs)
+
+            finally:
+                _NORMALIZED_RECORDS.reset(token)
+
+        return dataset_bound_tool
+
+    tool_functions = [
+        get_dataset_overview,
+        analyze_errors,
+        analyze_http_status,
+        analyze_error_correlations,
+        analyze_latency,
+        analyze_time_patterns,
+        analyze_traces,
+        analyze_service_failures,
+        get_time_window_events,
+        get_exception_details,
+        get_trace_details,
+        search_related_events,
+    ]
+
+    return {
+        tool.__name__: bind_tool(tool)
+        for tool in tool_functions
+    }
 
 def get_dataset_overview():
     """
@@ -57,7 +103,7 @@ def get_dataset_overview():
     regions, environments and severity distribution.
     """
 
-    records = NORMALIZED_RECORDS
+    records = _get_records()
 
     timestamps = [
         parse_timestamp(r.get("timestamp"))
@@ -117,7 +163,7 @@ def analyze_errors():
     affected services and representative error samples.
     """
 
-    records = NORMALIZED_RECORDS
+    records = _get_records()
 
     errors = [
         r for r in records
@@ -187,7 +233,7 @@ def analyze_http_status():
 
     records_with_status = 0
 
-    for record in NORMALIZED_RECORDS:
+    for record in _get_records():
         status = get_http_status(record)
 
         if status is None:
@@ -213,10 +259,10 @@ def analyze_http_status():
     )
 
     return {
-        "total_records": len(NORMALIZED_RECORDS),
+        "total_records": len(_get_records()),
         "records_with_http_status": records_with_status,
         "records_without_valid_http_status":
-            len(NORMALIZED_RECORDS) - records_with_status,
+            len(_get_records()) - records_with_status,
 
         "status_distribution": dict(status_counts),
 
@@ -269,7 +315,7 @@ def analyze_error_correlations():
     error_records_with_exception_and_status = 0
     non_error_records_with_exception_and_status = 0
 
-    for record in NORMALIZED_RECORDS:
+    for record in _get_records():
 
         exception = record.get("exception_type")
         status = get_http_status(record)
@@ -378,7 +424,7 @@ def analyze_latency():
 
     valid_records = []
 
-    for record in NORMALIZED_RECORDS:
+    for record in _get_records():
         duration = get_valid_duration(record)
 
         if duration is not None:
@@ -462,10 +508,10 @@ def analyze_latency():
     )
 
     return {
-        "total_records": len(NORMALIZED_RECORDS),
+        "total_records": len(_get_records()),
         "total_records_with_latency": len(valid_records),
         "records_without_valid_latency":
-            len(NORMALIZED_RECORDS) - len(valid_records),
+            len(_get_records()) - len(valid_records),
 
         "overall_latency": calculate_latency_stats(all_values),
 
@@ -557,7 +603,7 @@ def analyze_time_patterns():
     total_timed_events = 0
     total_timed_errors = 0
 
-    for record in NORMALIZED_RECORDS:
+    for record in _get_records():
 
         timestamp = parse_timestamp(record.get("timestamp"))
 
@@ -699,7 +745,7 @@ def analyze_time_patterns():
     return {
         "bucket_minutes": bucket_minutes,
 
-        "total_records": len(NORMALIZED_RECORDS),
+        "total_records": len(_get_records()),
         "records_with_valid_timestamps": total_timed_events,
         "records_without_valid_timestamps": invalid_timestamp_records,
 
@@ -743,7 +789,7 @@ def analyze_traces():
     records_with_span_id = 0
     records_with_parent_span_id = 0
 
-    for record in NORMALIZED_RECORDS:
+    for record in _get_records():
 
         trace_id = record.get("trace_id")
 
@@ -858,7 +904,7 @@ def analyze_traces():
     )
 
     return {
-        "total_records": len(NORMALIZED_RECORDS),
+        "total_records": len(_get_records()),
 
         "records_with_trace_id": records_with_trace_id,
         "records_without_trace_id": records_without_trace_id,
@@ -902,7 +948,7 @@ def analyze_service_failures():
 
     services = defaultdict(list)
 
-    for record in NORMALIZED_RECORDS:
+    for record in _get_records():
         service = record.get("service_name") or "unknown"
         services[service].append(record)
 
@@ -997,7 +1043,7 @@ def get_time_window_events(
         return {"error": "Limit must be between 1 and 200."}
 
     records = filter_by_time(
-        NORMALIZED_RECORDS,
+        _get_records(),
         start_time,
         end_time
     )
@@ -1038,7 +1084,7 @@ def get_exception_details(
     """
 
     records = [
-        r for r in NORMALIZED_RECORDS
+        r for r in _get_records()
         if r.get("exception_type") == exception_type
     ]
 
@@ -1085,7 +1131,7 @@ def get_trace_details(trace_id: str):
     """
 
     records = [
-        r for r in NORMALIZED_RECORDS
+        r for r in _get_records()
         if r.get("trace_id") == trace_id
     ]
 
@@ -1134,7 +1180,7 @@ def search_related_events(
     if limit < 1 or limit > 200:
         return {"error": "Limit must be between 1 and 200."}
 
-    records = NORMALIZED_RECORDS
+    records = _get_records()
 
     if start_time or end_time:
         records = filter_by_time(
