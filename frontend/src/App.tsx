@@ -20,7 +20,7 @@ function Home(){return <Shell><main>
     <div className="hero-copy"><Eyebrow>APPLICATION INCIDENT INTELLIGENCE</Eyebrow><h1>See the signal.<br/><em>Understand the incident.</em></h1>
       <p className="hero-lead">Turn application logs into structured evidence, operational insights and clear investigation reports.</p>
       <div className="hero-actions"><Link to="/upload" className="button button-primary">Analyze application logs <ArrowRight size={16}/></Link><Link to="/platform" className="button button-quiet">Explore the platform <ChevronRight size={16}/></Link></div>
-      <div className="hero-proof"><span><ShieldCheck size={15}/> Evidence-led analysis</span><span><Layers3 size={15}/> Flexible JSON ingestion</span><span><Cpu size={15}/> Python + AI investigation</span></div>
+      <div className="hero-proof"><span><ShieldCheck size={15}/> Evidence-led analysis</span><span><Layers3 size={15}/> Multi-format ingestion</span><span><Cpu size={15}/> Python + AI investigation</span></div>
     </div>
     <div className="hero-visual">
       <div className="visual-top"><span><i/> SYSTEM OVERVIEW</span><span>DEMO ENVIRONMENT</span></div>
@@ -31,7 +31,7 @@ function Home(){return <Shell><main>
   <section className="wrap trust-strip"><span>BUILT FOR ENGINEERING TEAMS</span><div><span>OBSERVABILITY</span><span>INCIDENT RESPONSE</span><span>APPLICATION RELIABILITY</span><span>ROOT CAUSE ANALYSIS</span></div></section>
   <section className="section wrap"><SectionTitle eyebrow="THE WORKFLOW" title="From raw events to a clearer picture." body="IncidentIQ combines deterministic analysis with AI-assisted investigation. Every finding starts with the evidence in your data."/>
     <div className="process-grid">
-      {[{n:'01',icon:FileJson,title:'Ingest',body:'Upload a JSON application log file. Source fields can vary across applications.'},{n:'02',icon:GitBranch,title:'Normalize',body:'Discover fields, map them to a canonical schema and preserve additional data.'},{n:'03',icon:BarChart3,title:'Analyze',body:'Calculate error, HTTP, latency, service, trace and time-based insights.'},{n:'04',icon:Sparkles,title:'Investigate',body:'Use AI to examine evidence, test hypotheses and produce a technical report.'}].map(x=><article className="process-card" key={x.n}><div className="process-number">{x.n}</div><x.icon size={21}/><h3>{x.title}</h3><p>{x.body}</p></article>)}
+      {[{n:'01',icon:FileJson,title:'Ingest',body:'Upload JSON, JSONL, CSV, TSV, XLSX or plain-text application logs.'},{n:'02',icon:GitBranch,title:'Normalize',body:'Discover fields, map them to a canonical schema and preserve additional data.'},{n:'03',icon:BarChart3,title:'Analyze',body:'Calculate error, HTTP, latency, service, trace and time-based insights.'},{n:'04',icon:Sparkles,title:'Investigate',body:'Use AI to examine evidence, test hypotheses and produce a technical report.'}].map(x=><article className="process-card" key={x.n}><div className="process-number">{x.n}</div><x.icon size={21}/><h3>{x.title}</h3><p>{x.body}</p></article>)}
     </div>
   </section>
   <section className="feature-band"><div className="wrap feature-layout"><div><Eyebrow>BUILT AROUND EVIDENCE</Eyebrow><h2>Not another wall of logs.</h2><p>Surface what matters with a dashboard that adapts to the fields and signals available in each dataset. Missing data means a missing widget — never a fabricated metric.</p><Link to="/upload" className="text-link">Explore your dataset <ArrowRight size={15}/></Link></div><div className="feature-list"><div><span>01</span><b>Field-aware dashboards</b><small>Charts appear only when the underlying data supports them.</small></div><div><span>02</span><b>Traceable findings</b><small>Separate observed facts, correlations and root-cause hypotheses.</small></div><div><span>03</span><b>Useful even without AI</b><small>Python analysis powers the dashboard if the investigation model is unavailable.</small></div></div></div></section>
@@ -40,7 +40,7 @@ function Home(){return <Shell><main>
 </main></Shell>}
 
 function Platform(){return <Shell><main className="wrap page-main"><div className="page-heading"><Eyebrow>PLATFORM</Eyebrow><h1>One workflow.<br/><em>Four investigation stages.</em></h1><p>Understand what IncidentIQ does today, how to run an analysis and where the platform is heading.</p></div>
-  <div className="platform-steps">{[{icon:UploadCloud,title:'01 · Upload',tag:'Available',text:'Upload one JSON file per run. The current demo accepts a JSON array of records or an object containing a records array.'},{icon:GitBranch,title:'02 · Map & normalize',tag:'Available',text:'The system discovers source fields and asks Gemini to map them to the canonical schema. Additional and uncertain fields are retained.'},{icon:Gauge,title:'03 · Analyze',tag:'Available',text:'Python analysis calculates error patterns, HTTP status distribution, latency percentiles, service comparisons, time windows and trace coverage.'},{icon:FileText,title:'04 · Investigate',tag:'Available',text:'The Gemini agent receives the calculated insights and can call approved evidence-retrieval tools before writing the report.'}].map(s=><article className="platform-step" key={s.title}><s.icon size={22}/><div><h3>{s.title}</h3><p>{s.text}</p></div><span className="tag-live">{s.tag}</span></article>)}</div>
+  <div className="platform-steps">{[{icon:UploadCloud,title:'01 · Upload',tag:'Available',text:'Upload one JSON file per run. The current demo accepts JSON, JSONL, CSV, TSV, XLSX or plain-text application logs.'},{icon:GitBranch,title:'02 · Map & normalize',tag:'Available',text:'The system discovers source fields and asks Gemini to map them to the canonical schema. Additional and uncertain fields are retained.'},{icon:Gauge,title:'03 · Analyze',tag:'Available',text:'Python analysis calculates error patterns, HTTP status distribution, latency percentiles, service comparisons, time windows and trace coverage.'},{icon:FileText,title:'04 · Investigate',tag:'Available',text:'The Gemini agent receives the calculated insights and can call approved evidence-retrieval tools before writing the report.'}].map(s=><article className="platform-step" key={s.title}><s.icon size={22}/><div><h3>{s.title}</h3><p>{s.text}</p></div><span className="tag-live">{s.tag}</span></article>)}</div>
   <div className="two-col-section"><div><Eyebrow>INPUT REQUIREMENTS</Eyebrow><h2>Bring your own log structure.</h2><p>Field names do not need to match the canonical schema. IncidentIQ discovers source fields and maps them based on names, types and sample values.</p><div className="code-sample"><div><span>EXAMPLE JSON</span><span>ONE FILE · JSON</span></div><pre>{`[
   {
     "time": "2026-10-01T08:00:07Z",
@@ -52,18 +52,47 @@ function Platform(){return <Shell><main className="wrap page-main"><div classNam
   }
 ]`}</pre></div></div><div className="schema-panel"><h3>Canonical schema</h3><p>Mapped fields are aligned to a shared structure for analysis.</p>{['Event identity & timestamp','Service & environment','Severity & event message','Host & infrastructure','Trace / span identifiers','HTTP method, status & duration','Exception & stack trace','Metrics & incident references'].map((v,i)=><div className="schema-row" key={v}><Check size={14}/>{v}</div>)}</div></div>
   <div className="capability-grid"><div><Eyebrow>AVAILABLE IN THIS DEMO</Eyebrow><h2>What works today</h2>{['JSON file ingestion','Dynamic field discovery','AI-assisted schema mapping','Canonical record normalization','Python-based analysis','AI-assisted investigation report'].map(x=><p className="capability-item"><Check size={15}/>{x}</p>)}</div><div className="planned-panel"><Eyebrow>PLANNED ROADMAP</Eyebrow><h2>Where it can go next</h2>{['Continuous application monitoring','OpenTelemetry / Prometheus / Sentry integrations','Live anomaly detection and alerting','Notifications and incident lifecycle management'].map(x=><p className="capability-item"><Clock3 size={15}/>{x}</p>)}</div></div>
-  <div className="bottom-cta"><div><h2>Ready to inspect a dataset?</h2><p>One JSON file is enough to start the current workflow.</p></div><Link className="button button-primary" to="/upload">Go to upload <ArrowRight size={16}/></Link></div>
+  <div className="bottom-cta"><div><h2>Ready to inspect a dataset?</h2><p>One file is enough to start the current workflow.</p></div><Link className="button button-primary" to="/upload">Go to upload <ArrowRight size={16}/></Link></div>
 </main></Shell>}
 
 function Upload(){const [file,setFile]=useState<File|null>(null);const [drag,setDrag]=useState(false);const [job,setJob]=useState<Job|null>(null);const [error,setError]=useState('');const [busy,setBusy]=useState(false);const navigate=useNavigate();
   useEffect(()=>{if(!job||job.status==='completed'||job.status==='completed_with_warnings'||job.status==='failed')return;const timer=setInterval(async()=>{try{const next=await getJob(job.id);setJob(next);if(next.dashboard_ready){localStorage.setItem('incidentiq_dataset',next.id)} }catch(e){setError((e as Error).message)}},1400);return()=>clearInterval(timer)},[job?.id,job?.status,job?.dashboard_ready]);
   useEffect(()=>{if(job?.dashboard_ready){const t=setTimeout(()=>navigate(`/dashboard/${job.dataset_id||job.id}`),1000);return()=>clearTimeout(t)}},[job?.dashboard_ready]);
-  const choose=(f?:File)=>{setError('');if(!f)return;if(!f.name.toLowerCase().endsWith('.json')){setError('Please choose a .json file.');return}setFile(f);setJob(null)}
+  const SUPPORTED_EXTENSIONS = [
+  '.json',
+  '.jsonl',
+  '.ndjson',
+  '.csv',
+  '.tsv',
+  '.xlsx',
+  '.log',
+  '.txt'
+]
+
+const choose = (f?: File) => {
+  setError('')
+
+  if (!f) return
+
+  const extension = f.name
+    .toLowerCase()
+    .slice(f.name.lastIndexOf('.'))
+
+  if (!SUPPORTED_EXTENSIONS.includes(extension)) {
+    setError(
+      'Unsupported file format. Please upload JSON, JSONL, CSV, TSV, XLSX, LOG or TXT.'
+    )
+    return
+  }
+
+  setFile(f)
+  setJob(null)
+}
   const submit=async()=>{if(!file)return;setBusy(true);setError('');try{const r=await uploadFile(file);setJob({id:r.job_id,filename:r.filename,status:'queued',stage:'queued',progress:0,message:'Upload received',dashboard_ready:false,report_ready:false})}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
   const terminal=job&&['completed','completed_with_warnings','failed'].includes(job.status)
   return <Shell><main className="wrap page-main upload-page"><div className="page-heading compact"><Eyebrow>DATA INGESTION</Eyebrow><h1>Start an <em>investigation.</em></h1><p>Upload a JSON application log file. IncidentIQ will inspect its structure, normalize the records and prepare an evidence dashboard.</p></div>
-  <div className="upload-layout"><section className="upload-panel"><div className="panel-heading"><div><span className="panel-kicker">NEW ANALYSIS</span><h2>Upload source data</h2></div><span className="format-badge"><FileJson size={14}/> JSON only</span></div>
-    {!job?<><div className={`dropzone ${drag?'dragging':''}`} onDragOver={e=>{e.preventDefault();setDrag(true)}} onDragLeave={()=>setDrag(false)} onDrop={e=>{e.preventDefault();setDrag(false);choose(e.dataTransfer.files[0])}}><div className="upload-icon"><UploadCloud size={25}/></div><h3>Drop your log file here</h3><p>or choose a file from your device</p><label className="button button-secondary">Browse files<input type="file" accept=".json,application/json" hidden onChange={e=>choose(e.target.files?.[0])}/></label><small>Single file · JSON format · No database required</small></div>
+  <div className="upload-layout"><section className="upload-panel"><div className="panel-heading"><div><span className="panel-kicker">NEW ANALYSIS</span><h2>Upload source data</h2></div><span className="format-badge"><FileJson size={14}/> Multiple formats</span></div>
+    {!job?<><div className={`dropzone ${drag?'dragging':''}`} onDragOver={e=>{e.preventDefault();setDrag(true)}} onDragLeave={()=>setDrag(false)} onDrop={e=>{e.preventDefault();setDrag(false);choose(e.dataTransfer.files[0])}}><div className="upload-icon"><UploadCloud size={25}/></div><h3>Drop your log file here</h3><p>or choose a file from your device</p><label className="button button-secondary">Browse files<input type="file" accept=".json,.jsonl,.ndjson,.csv,.tsv,.xlsx,.log,.txt" hidden onChange={e=>choose(e.target.files?.[0])}/></label><small>Single file · JSON, JSONL, CSV, TSV, XLSX, LOG or TXT · No database required</small></div>
       {file&&<div className="selected-file"><FileJson size={18}/><div><b>{file.name}</b><small>{(file.size/1024).toFixed(1)} KB · Ready to upload</small></div><button onClick={()=>setFile(null)} aria-label="Remove file"><X size={17}/></button></div>}
       {error&&<div className="error-inline"><CircleAlert size={15}/>{error}</div>}<button className="button button-primary submit-upload" disabled={!file||busy} onClick={submit}>{busy?<LoaderCircle className="spin" size={16}/>:<UploadCloud size={16}/>} Upload and analyze <ArrowRight size={16}/></button>
     </>:<div className="job-state"><div className="job-icon">{job.status==='failed'?<CircleAlert/>:job.dashboard_ready?<Check/>:<LoaderCircle className="spin"/>}</div><span className="panel-kicker">PROCESSING STATUS</span><h3>{job.filename}</h3><p>{job.message}</p><div className="progress-track"><span style={{width:`${job.progress}%`}}/></div><div className="progress-meta"><span>{job.stage.replaceAll('_',' ')}</span><b>{job.progress}%</b></div>{job.error&&<div className="error-inline">{job.error}</div>}{job.warning&&<div className="warning-inline">Dashboard is ready. AI report unavailable: {job.warning}</div>}{job.dashboard_ready&&<button className="button button-primary" onClick={()=>navigate(`/dashboard/${job.dataset_id||job.id}`)}>Open dashboard <ArrowRight size={16}/></button>}{job.status==='failed'&&<button className="button button-secondary" onClick={()=>{setJob(null);setFile(null)}}>Try another file</button>}</div>}
